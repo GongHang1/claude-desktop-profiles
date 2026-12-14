@@ -36,7 +36,7 @@ func permissionFields(row record) map[string]any {
 	return fields
 }
 
-// repairTarget updates permission and resume fields or applies a newer archive action to the most recently active copy.
+// repairTarget updates permission and resume fields or applies a newer archive action to an existing index.
 func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, archive archiveState, report *Report) error {
 	confirm := trusted && item.record.ImportedFrom != "" && !item.record.ResumeConfirmed
 	updateArchive := archive.ArchiveSetAtMs > max(0, item.record.ArchiveSetAtMs)

@@ -226,6 +226,47 @@ func TestArchiveStateSurvivesNewerActivityFromAnotherProfile(t *testing.T) {
 	}
 }
 
+func TestSyncArchiveWhenNewerSourceCannotBeImported(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		folder, reason string
+		archive        bool
+	}{
+		{"git-shadow", "unsupported_managed_code_workspace", true},
+		{"scratch-workspaces", "code_scratch_workspace_missing", false},
+		{"", "code_transcript_missing", true},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			f := newFixture(t)
+			if tc.folder != "" {
+				writeTestFile(t, filepath.Join(f.source.TranscriptRoot, "slug", cliA+".jsonl"), "fixture")
+			}
+			writeRecord(t, f.source, codeTree, sessionA, cliA, 30, map[string]any{
+				"cwd": filepath.Join(f.source.Dir, tc.folder, "missing"), "title": "source",
+				"isArchived": tc.archive, "archiveSetAtMs": 40, "permissionMode": "auto",
+			})
+			index := writeRecord(t, f.target, codeTree, sessionB, cliA, 10, map[string]any{
+				"cwd": f.project, "title": "target", "importedFrom": "local-1p-code",
+				"isArchived": !tc.archive, "archiveSetAtMs": 20, "archivedInTerminalAtMs": 15,
+			})
+			report, err := Sync([]Source{f.source}, f.target, f.backup)
+			row := readRecord(t, index)
+			if err != nil || report.CodeUpdated != 1 || report.CodeCopied != 0 || report.Reasons[tc.reason] != 1 ||
+				row["isArchived"] != tc.archive || row["archiveSetAtMs"] != float64(40) ||
+				(!tc.archive && row["archivedInTerminalAtMs"] != nil) {
+				t.Fatalf("archive action was lost: %+v %v %v", report, err, row)
+			}
+			if row["cwd"] != f.project || row["title"] != "target" || row["lastActivityAt"] != float64(10) ||
+				row["permissionMode"] != nil || row["resumeConfirmed"] != nil {
+				t.Fatalf("unimportable source changed unrelated fields: %v", row)
+			}
+			if report, err := Sync([]Source{f.source}, f.target, f.backup); err != nil || report.CodeUpdated != 0 {
+				t.Fatalf("repeated sync changed the index: %+v %v", report, err)
+			}
+		})
+	}
+}
+
 func TestDeletionMarkersPreventResurrectionAndKeepBackup(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
