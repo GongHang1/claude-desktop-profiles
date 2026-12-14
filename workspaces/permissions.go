@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -41,8 +42,11 @@ func permissionFields(row record) map[string]any {
 func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, report *Report) error {
 	confirm := trusted && item.record.ImportedFrom != "" && !item.record.ResumeConfirmed
 	fields := map[string]any{}
+	if item.origin != "" && item.origin != item.record.OriginCwd {
+		fields["originCwd"] = item.origin
+	}
 	if item.record.PermissionMode == "" {
-		fields = permissionFields(mode)
+		maps.Copy(fields, permissionFields(mode))
 	}
 	if !confirm && len(fields) == 0 {
 		return nil
