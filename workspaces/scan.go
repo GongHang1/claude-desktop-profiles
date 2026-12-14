@@ -15,6 +15,7 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 const codeTree = "claude-code-sessions"
 
 type record struct {
+	sessionLineage
 	SessionID      string `json:"sessionId"`
 	CLISessionID   string `json:"cliSessionId"`
 	Title          string `json:"title,omitempty"`
@@ -45,6 +46,7 @@ type candidate struct {
 }
 
 type inventory struct {
+	links   map[string]lineageCopies
 	best    map[string]candidate
 	targets map[string]candidate
 	tombs   map[string]bool
@@ -59,6 +61,7 @@ type inventory struct {
 func newInventory() *inventory {
 	return &inventory{
 		best: make(map[string]candidate), targets: make(map[string]candidate),
+		links: make(map[string]lineageCopies),
 		tombs: make(map[string]bool), ids: make(map[string]string),
 		trusted: make(map[string]bool), modes: make(map[string]record),
 	}
@@ -177,6 +180,7 @@ func (inv *inventory) scanNamespace(
 		if row.ImportedFrom == "" || row.ResumeConfirmed {
 			inv.trusted[key] = true
 		}
+		inv.observeLineage(key, item)
 		if len(permissionFields(row)) > 0 {
 			if existing, ok := inv.modes[key]; !ok || row.LastActivityAt > existing.LastActivityAt {
 				inv.modes[key] = row
