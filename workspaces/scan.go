@@ -47,6 +47,7 @@ type candidate struct {
 type inventory struct {
 	best    map[string]candidate
 	targets map[string]candidate
+	moving  map[string]candidate
 	tombs   map[string]bool
 	ids     map[string]string
 	// trusted marks sessions the user created or already agreed to resume under one of their accounts.
@@ -169,6 +170,11 @@ func (inv *inventory) scanNamespace(
 		if isTarget {
 			if existing, ok := inv.targets[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
 				inv.targets[key] = item
+			}
+		}
+		if !isTarget && inv.moving != nil {
+			if prev, ok := inv.moving[key]; !ok || row.LastActivityAt > prev.record.LastActivityAt {
+				inv.moving[key] = item
 			}
 		}
 		if existing, ok := inv.best[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {

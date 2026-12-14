@@ -14,7 +14,11 @@ import (
 // files are moved to backupRoot before replacement. TranscriptRoot is a projects
 // directory, not a home directory. Sources should exclude target.
 func Sync(sources []Source, target Source, backupRoot string) (Report, error) {
-	report, err := syncOffline(sources, target, backupRoot)
+	return syncProfiles(sources, target, backupRoot, false)
+}
+
+func syncProfiles(sources []Source, target Source, backupRoot string, switching bool) (Report, error) {
+	report, err := syncOffline(sources, target, backupRoot, switching)
 	if err != nil {
 		report.CodeCopied, report.CodeUpdated = 0, 0
 		report.Tombstoned = 0
@@ -22,7 +26,7 @@ func Sync(sources []Source, target Source, backupRoot string) (Report, error) {
 	return report, err
 }
 
-func syncOffline(sources []Source, target Source, backupRoot string) (Report, error) {
+func syncOffline(sources []Source, target Source, backupRoot string, switching bool) (Report, error) {
 	report := Report{Reasons: make(map[string]int)}
 	if !validIdentity(target.Identity) {
 		return report, ErrInvalidIdentity
@@ -31,6 +35,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		return report, err
 	}
 	inv := newInventory()
+	if switching {
+		inv.moving = make(map[string]candidate)
+	}
 	if err := inv.scan(target, true, &report); err != nil {
 		return report, err
 	}
@@ -68,6 +75,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
+		if switching && inv.moving[key].indexPath == "" {
+			continue
+		}
 		item := inv.best[key]
 		existing, hasTarget := inv.targets[key]
 		if inv.tombs[item.kind+"/"+item.record.SessionID] ||
@@ -78,6 +88,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], &report); err != nil {
 				return report, err
 			}
+			if err := inv.reconcileSwitch(tx, target, key, &report); err != nil {
+				return report, err
+			}
 			continue
 		}
 		id := item.record.SessionID
@@ -86,6 +99,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		}
 		err = importCode(tx, item, target, id, hasTarget, inv.trusted[key], inv.modes[key], &report)
 		if err != nil {
+			return report, err
+		}
+		if err := inv.reconcileSwitch(tx, target, key, &report); err != nil {
 			return report, err
 		}
 	}
